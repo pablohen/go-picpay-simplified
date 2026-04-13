@@ -1,0 +1,84 @@
+basePath: /
+definitions:
+  internal_handler.APIError:
+    properties:
+      error:
+        type: string
+    type: object
+  internal_handler.TransferRequest:
+    properties:
+      payee:
+        type: integer
+      payer:
+        type: integer
+      value:
+        type: number
+    required:
+    - payee
+    - payer
+    - value
+    type: object
+  internal_handler.TransferResponse:
+    properties:
+      id:
+        type: integer
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: REST API for simplified transfers between users and merchants.
+  title: PicPay Simplificado API
+  version: "1.0"
+paths:
+  /transfer:
+    post:
+      consumes:
+      - application/json
+      description: Debits the payer wallet and credits the payee. Common users may
+        send; merchants may only receive.
+      parameters:
+      - description: Transfer payload
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.TransferRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/internal_handler.TransferResponse'
+        "400":
+          description: Bad request
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "403":
+          description: Not authorized by external service
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "404":
+          description: User not found
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "409":
+          description: Insufficient funds
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "422":
+          description: Merchant cannot pay
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "500":
+          description: Internal error
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "502":
+          description: Authorizer unavailable
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+      summary: Transfer money between users
+      tags:
+      - transfer
+swagger: "2.0"

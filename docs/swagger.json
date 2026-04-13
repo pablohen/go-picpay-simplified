@@ -1,0 +1,126 @@
+{
+    "swagger": "2.0",
+    "info": {
+        "description": "REST API for simplified transfers between users and merchants.",
+        "title": "PicPay Simplificado API",
+        "contact": {},
+        "version": "1.0"
+    },
+    "host": "localhost:8080",
+    "basePath": "/",
+    "paths": {
+        "/transfer": {
+            "post": {
+                "description": "Debits the payer wallet and credits the payee. Common users may send; merchants may only receive.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "transfer"
+                ],
+                "summary": "Transfer money between users",
+                "parameters": [
+                    {
+                        "description": "Transfer payload",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.TransferRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.TransferResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "403": {
+                        "description": "Not authorized by external service",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "404": {
+                        "description": "User not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "409": {
+                        "description": "Insufficient funds",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "422": {
+                        "description": "Merchant cannot pay",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "502": {
+                        "description": "Authorizer unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "internal_handler.APIError": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handler.TransferRequest": {
+            "type": "object",
+            "required": [
+                "payee",
+                "payer",
+                "value"
+            ],
+            "properties": {
+                "payee": {
+                    "type": "integer"
+                },
+                "payer": {
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "number"
+                }
+            }
+        },
+        "internal_handler.TransferResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                }
+            }
+        }
+    }
+}

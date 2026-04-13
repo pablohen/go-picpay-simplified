@@ -1,0 +1,36 @@
+# Go — template source: https://github.com/github/gitignore/blob/main/Go.gitignore
+# (GitHub gitignore template collection)
+
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Code coverage profiles and other test artifacts
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Dependency directories (uncomment to ignore vendored deps)
+# vendor/
+
+# Go workspace file
+go.work
+go.work.sum
+
+# Environment files with secrets
+.env
+
+# Editor / IDE (uncomment if you do not commit these)
+# .idea/
+# .vscode/
+
+# Air — https://github.com/air-verse/air
+tmp/
+*.log
