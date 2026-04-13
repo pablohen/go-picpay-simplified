@@ -24,3 +24,23 @@ WHERE id = $1;
 INSERT INTO transfers (payer_id, payee_id, amount_cents)
 VALUES ($1, $2, $3)
 RETURNING id, created_at;
+
+-- name: InsertTransferIdempotencyPlaceholder :exec
+INSERT INTO transfer_idempotency (idempotency_key, payer_id, payee_id, amount_cents)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (idempotency_key) DO NOTHING;
+
+-- name: GetTransferIdempotencyForUpdate :one
+SELECT
+    payer_id,
+    payee_id,
+    amount_cents,
+    transfer_id
+FROM transfer_idempotency
+WHERE idempotency_key = $1
+FOR UPDATE;
+
+-- name: UpdateTransferIdempotencyTransfer :exec
+UPDATE transfer_idempotency
+SET transfer_id = $2
+WHERE idempotency_key = $1 AND transfer_id IS NULL;

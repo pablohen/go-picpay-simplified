@@ -61,6 +61,14 @@ type Transfer struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type TransferIdempotency struct {
+	IdempotencyKey string `json:"idempotency_key"`
+	PayerID        int64  `json:"payer_id"`
+	PayeeID        int64  `json:"payee_id"`
+	AmountCents    int64  `json:"amount_cents"`
+	TransferID     *int64 `json:"transfer_id"`
+}
+
 type User struct {
 	ID           int64              `json:"id"`
 	FullName     string             `json:"full_name"`

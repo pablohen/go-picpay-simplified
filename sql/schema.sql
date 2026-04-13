@@ -28,3 +28,11 @@ CREATE TABLE transfers (
 
 CREATE INDEX idx_transfers_payer ON transfers (payer_id);
 CREATE INDEX idx_transfers_payee ON transfers (payee_id);
+
+CREATE TABLE transfer_idempotency (
+    idempotency_key TEXT PRIMARY KEY,
+    payer_id BIGINT NOT NULL,
+    payee_id BIGINT NOT NULL,
+    amount_cents BIGINT NOT NULL CHECK (amount_cents > 0),
+    transfer_id BIGINT REFERENCES transfers (id)
+);

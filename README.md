@@ -45,7 +45,12 @@ REST API for the PicPay-style transfer flow: **Gin**, **PostgreSQL**, **sqlc**, 
 
 ### `POST /transfer`
 
-`Content-Type: application/json`
+Headers:
+
+- **`Content-Type`**: `application/json`
+- **`Idempotency-Key`**: **required.** Unique value per logical transfer (a UUID is fine). Max length **255** characters. Retries must send the **same** key and JSON body; the server returns **200** with the original transfer id and does not move money or notify again. The same key with a **different** payer, payee, or amount returns **409**.
+
+Body:
 
 ```json
 {
@@ -55,15 +60,24 @@ REST API for the PicPay-style transfer flow: **Gin**, **PostgreSQL**, **sqlc**, 
 }
 ```
 
-Success: **201** with `{ "id": <transfer_id> }`.
+Responses:
+
+| Status | Meaning |
+|--------|---------|
+| **201** | First successful completion for this idempotency key and body. Body: `{ "id": <transfer_id> }`. |
+| **200** | Replay: same key and body as an earlier success. Same JSON shape. |
+| **400** | Validation error, missing `Idempotency-Key`, or key too long. |
 
 Example:
 
 ```bash
-curl -s -X POST http://localhost:8080/transfer \
+curl -s -w '\n%{http_code}\n' -X POST http://localhost:8080/transfer \
   -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
   -d '{"value":100.0,"payer":4,"payee":15}'
 ```
+
+Replay the same request (same header value and body) to get **200** and the same `id`.
 
 The seed data includes users **4** (common, with balance) and **15** (merchant) so this payload works against a fresh `docker compose` database.
 
@@ -90,7 +104,7 @@ On startup, the server loads a `.env` file from the current working directory wh
 
 ## Project layout
 
-- [`cmd/server`](cmd/server) — HTTP entrypoint, routes, graceful shutdown
+- [`cmd/server`](cmd/server) — HTTP entrypoint, routes, graceful shutdown; ensures `transfer_idempotency` exists on startup (for databases created before that table was added)
 - [`internal/handler`](internal/handler) — Gin handlers and request/response types
 - [`internal/service`](internal/service) — Transfer orchestration (transaction, authorize, notify)
 - [`internal/client`](internal/client) — HTTP clients for authorize and notify mocks

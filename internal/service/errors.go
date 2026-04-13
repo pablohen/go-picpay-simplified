@@ -10,4 +10,5 @@ var (
 	ErrInsufficientFunds    = errors.New("insufficient funds")
 	ErrNotAuthorized        = errors.New("transfer not authorized by external service")
 	ErrAuthorizeUnavailable = errors.New("authorizer service unavailable")
+	ErrIdempotencyConflict  = errors.New("idempotency key already used with a different request")
 )

@@ -4,11 +4,14 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strings"
 
 	"go-picpay-simplified/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
+
+const maxIdempotencyKeyLen = 255
 
 type TransferRequest struct {
 	Value float64 `json:"value" binding:"required,gt=0"`
@@ -34,16 +37,18 @@ func NewTransfer(svc *service.TransferService) *Transfer {
 
 // PostTransfer godoc
 // @Summary      Transfer money between users
-// @Description  Debits the payer wallet and credits the payee. Common users may send; merchants may only receive.
+// @Description  Debits the payer wallet and credits the payee. Common users may send; merchants may only receive. Send a unique Idempotency-Key per logical transfer (UUID recommended). Reusing the key with the same JSON body returns 200 and the original transfer id without moving money again; reusing the key with different payer, payee, or amount returns 409.
 // @Tags         transfer
 // @Accept       json
 // @Produce      json
-// @Param        body  body      TransferRequest  true  "Transfer payload"
-// @Success      201   {object}  TransferResponse "Created"
-// @Failure      400   {object}  APIError         "Bad request"
+// @Param        Idempotency-Key  header    string  true  "Required; max 255 chars; same key + same body replays as 200"
+// @Param        body             body      TransferRequest  true  "Transfer payload"
+// @Success      200   {object}  TransferResponse "Replay (same idempotency key and body as a prior success)"
+// @Success      201   {object}  TransferResponse "Created (first successful completion for this key and body)"
+// @Failure      400   {object}  APIError         "Bad request (validation, missing idempotency key, or key too long)"
 // @Failure      403   {object}  APIError         "Not authorized by external service"
 // @Failure      404   {object}  APIError         "User not found"
-// @Failure      409   {object}  APIError         "Insufficient funds"
+// @Failure      409   {object}  APIError         "Insufficient funds or idempotency key conflict"
 // @Failure      422   {object}  APIError         "Merchant cannot pay"
 // @Failure      502   {object}  APIError         "Authorizer unavailable"
 // @Failure      500   {object}  APIError         "Internal error"
@@ -66,13 +71,27 @@ func (h *Transfer) PostTransfer(c *gin.Context) {
 		return
 	}
 
-	res, err := h.svc.Transfer(c.Request.Context(), req.Payer, req.Payee, amountCents)
+	idem := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+	if idem == "" {
+		c.JSON(http.StatusBadRequest, APIError{Error: "Idempotency-Key header is required"})
+		return
+	}
+	if len(idem) > maxIdempotencyKeyLen {
+		c.JSON(http.StatusBadRequest, APIError{Error: "idempotency key too long"})
+		return
+	}
+
+	res, replay, err := h.svc.Transfer(c.Request.Context(), req.Payer, req.Payee, amountCents, idem)
 	if err != nil {
 		writeTransferError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusCreated, TransferResponse{ID: res.TransferID})
+	status := http.StatusCreated
+	if replay {
+		status = http.StatusOK
+	}
+	c.JSON(status, TransferResponse{ID: res.TransferID})
 }
 
 func writeTransferError(c *gin.Context, err error) {
@@ -86,6 +105,8 @@ func writeTransferError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrMerchantCannotPay):
 		c.JSON(http.StatusUnprocessableEntity, APIError{Error: err.Error()})
 	case errors.Is(err, service.ErrInsufficientFunds):
+		c.JSON(http.StatusConflict, APIError{Error: err.Error()})
+	case errors.Is(err, service.ErrIdempotencyConflict):
 		c.JSON(http.StatusConflict, APIError{Error: err.Error()})
 	case errors.Is(err, service.ErrNotAuthorized):
 		c.JSON(http.StatusForbidden, APIError{Error: err.Error()})

@@ -12,6 +12,7 @@ import (
 
 	"go-picpay-simplified/internal/client"
 	"go-picpay-simplified/internal/config"
+	"go-picpay-simplified/internal/db"
 	"go-picpay-simplified/internal/handler"
 	"go-picpay-simplified/internal/service"
 
@@ -26,7 +27,7 @@ import (
 
 // @title           PicPay Simplificado API
 // @version         1.0
-// @description     REST API for simplified transfers between users and merchants.
+// @description     REST API for simplified transfers between users and merchants. Every transfer requires an Idempotency-Key header so retries do not duplicate money movement; the first success returns 201, replays return 200 with the same transfer id.
 // @host            localhost:8080
 // @BasePath        /
 
@@ -49,6 +50,9 @@ func main() {
 
 	if err := pool.Ping(ctx); err != nil {
 		log.Fatalf("db ping: %v", err)
+	}
+	if err := db.EnsureTransferIdempotencyTable(ctx, pool); err != nil {
+		log.Fatalf("db migrate: %v", err)
 	}
 
 	auth := client.NewAuthorizer(cfg.AuthorizeURL, cfg.HTTPClientTimeout)

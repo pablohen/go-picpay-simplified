@@ -70,6 +70,36 @@ func (q *Queries) DebitWallet(ctx context.Context, arg DebitWalletParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const getTransferIdempotencyForUpdate = `-- name: GetTransferIdempotencyForUpdate :one
+SELECT
+    payer_id,
+    payee_id,
+    amount_cents,
+    transfer_id
+FROM transfer_idempotency
+WHERE idempotency_key = $1
+FOR UPDATE
+`
+
+type GetTransferIdempotencyForUpdateRow struct {
+	PayerID     int64  `json:"payer_id"`
+	PayeeID     int64  `json:"payee_id"`
+	AmountCents int64  `json:"amount_cents"`
+	TransferID  *int64 `json:"transfer_id"`
+}
+
+func (q *Queries) GetTransferIdempotencyForUpdate(ctx context.Context, idempotencyKey string) (GetTransferIdempotencyForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getTransferIdempotencyForUpdate, idempotencyKey)
+	var i GetTransferIdempotencyForUpdateRow
+	err := row.Scan(
+		&i.PayerID,
+		&i.PayeeID,
+		&i.AmountCents,
+		&i.TransferID,
+	)
+	return i, err
+}
+
 const getWalletsForTransfer = `-- name: GetWalletsForTransfer :many
 SELECT
     w.id AS wallet_id,
@@ -118,4 +148,43 @@ func (q *Queries) GetWalletsForTransfer(ctx context.Context, arg GetWalletsForTr
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertTransferIdempotencyPlaceholder = `-- name: InsertTransferIdempotencyPlaceholder :exec
+INSERT INTO transfer_idempotency (idempotency_key, payer_id, payee_id, amount_cents)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (idempotency_key) DO NOTHING
+`
+
+type InsertTransferIdempotencyPlaceholderParams struct {
+	IdempotencyKey string `json:"idempotency_key"`
+	PayerID        int64  `json:"payer_id"`
+	PayeeID        int64  `json:"payee_id"`
+	AmountCents    int64  `json:"amount_cents"`
+}
+
+func (q *Queries) InsertTransferIdempotencyPlaceholder(ctx context.Context, arg InsertTransferIdempotencyPlaceholderParams) error {
+	_, err := q.db.Exec(ctx, insertTransferIdempotencyPlaceholder,
+		arg.IdempotencyKey,
+		arg.PayerID,
+		arg.PayeeID,
+		arg.AmountCents,
+	)
+	return err
+}
+
+const updateTransferIdempotencyTransfer = `-- name: UpdateTransferIdempotencyTransfer :exec
+UPDATE transfer_idempotency
+SET transfer_id = $2
+WHERE idempotency_key = $1 AND transfer_id IS NULL
+`
+
+type UpdateTransferIdempotencyTransferParams struct {
+	IdempotencyKey string `json:"idempotency_key"`
+	TransferID     *int64 `json:"transfer_id"`
+}
+
+func (q *Queries) UpdateTransferIdempotencyTransfer(ctx context.Context, arg UpdateTransferIdempotencyTransferParams) error {
+	_, err := q.db.Exec(ctx, updateTransferIdempotencyTransfer, arg.IdempotencyKey, arg.TransferID)
+	return err
 }

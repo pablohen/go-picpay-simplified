@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/transfer": {
             "post": {
-                "description": "Debits the payer wallet and credits the payee. Common users may send; merchants may only receive.",
+                "description": "Debits the payer wallet and credits the payee. Common users may send; merchants may only receive. Send a unique Idempotency-Key per logical transfer (UUID recommended). Reusing the key with the same JSON body returns 200 and the original transfer id without moving money again; reusing the key with different payer, payee, or amount returns 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -30,6 +30,13 @@ const docTemplate = `{
                 "summary": "Transfer money between users",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "Required; max 255 chars; same key + same body replays as 200",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
                         "description": "Transfer payload",
                         "name": "body",
                         "in": "body",
@@ -40,14 +47,20 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "Replay (same idempotency key and body as a prior success)",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.TransferResponse"
+                        }
+                    },
                     "201": {
-                        "description": "Created",
+                        "description": "Created (first successful completion for this key and body)",
                         "schema": {
                             "$ref": "#/definitions/internal_handler.TransferResponse"
                         }
                     },
                     "400": {
-                        "description": "Bad request",
+                        "description": "Bad request (validation, missing idempotency key, or key too long)",
                         "schema": {
                             "$ref": "#/definitions/internal_handler.APIError"
                         }
@@ -65,7 +78,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Insufficient funds",
+                        "description": "Insufficient funds or idempotency key conflict",
                         "schema": {
                             "$ref": "#/definitions/internal_handler.APIError"
                         }
@@ -138,7 +151,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/",
 	Schemes:          []string{},
 	Title:            "PicPay Simplificado API",
-	Description:      "REST API for simplified transfers between users and merchants.",
+	Description:      "REST API for simplified transfers between users and merchants. Every transfer requires an Idempotency-Key header so retries do not duplicate money movement; the first success returns 201, replays return 200 with the same transfer id.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

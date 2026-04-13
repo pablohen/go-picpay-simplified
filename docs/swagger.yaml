@@ -26,7 +26,10 @@ definitions:
 host: localhost:8080
 info:
   contact: {}
-  description: REST API for simplified transfers between users and merchants.
+  description: REST API for simplified transfers between users and merchants. Every
+    transfer requires an Idempotency-Key header so retries do not duplicate money
+    movement; the first success returns 201, replays return 200 with the same transfer
+    id.
   title: PicPay Simplificado API
   version: "1.0"
 paths:
@@ -35,8 +38,16 @@ paths:
       consumes:
       - application/json
       description: Debits the payer wallet and credits the payee. Common users may
-        send; merchants may only receive.
+        send; merchants may only receive. Send a unique Idempotency-Key per logical
+        transfer (UUID recommended). Reusing the key with the same JSON body returns
+        200 and the original transfer id without moving money again; reusing the key
+        with different payer, payee, or amount returns 409.
       parameters:
+      - description: Required; max 255 chars; same key + same body replays as 200
+        in: header
+        name: Idempotency-Key
+        required: true
+        type: string
       - description: Transfer payload
         in: body
         name: body
@@ -46,12 +57,17 @@ paths:
       produces:
       - application/json
       responses:
+        "200":
+          description: Replay (same idempotency key and body as a prior success)
+          schema:
+            $ref: '#/definitions/internal_handler.TransferResponse'
         "201":
-          description: Created
+          description: Created (first successful completion for this key and body)
           schema:
             $ref: '#/definitions/internal_handler.TransferResponse'
         "400":
-          description: Bad request
+          description: Bad request (validation, missing idempotency key, or key too
+            long)
           schema:
             $ref: '#/definitions/internal_handler.APIError'
         "403":
@@ -63,7 +79,7 @@ paths:
           schema:
             $ref: '#/definitions/internal_handler.APIError'
         "409":
-          description: Insufficient funds
+          description: Insufficient funds or idempotency key conflict
           schema:
             $ref: '#/definitions/internal_handler.APIError'
         "422":

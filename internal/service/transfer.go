@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"go-picpay-simplified/internal/client"
 	"go-picpay-simplified/internal/db"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -34,22 +36,52 @@ type TransferResult struct {
 	PayeeUserID int64
 }
 
-func (s *TransferService) Transfer(ctx context.Context, payerID, payeeID, amountCents int64) (TransferResult, error) {
+// Transfer moves amountCents from payer to payee. idempotencyKey must be non-empty (enforced by the handler).
+// The same key with the same (payer, payee, amount) returns the original transfer without side effects; the
+// second bool is true when this call was a replay of a prior successful request.
+func (s *TransferService) Transfer(ctx context.Context, payerID, payeeID, amountCents int64, idempotencyKey string) (TransferResult, bool, error) {
 	var zero TransferResult
 	if amountCents < 1 {
-		return zero, ErrInvalidAmount
+		return zero, false, ErrInvalidAmount
 	}
 	if payerID == payeeID {
-		return zero, ErrSelfTransfer
+		return zero, false, ErrSelfTransfer
 	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return zero, fmt.Errorf("begin tx: %w", err)
+		return zero, false, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
 	qtx := s.q.WithTx(tx)
+
+	replay, res, err := s.reserveTransferIdempotency(ctx, qtx, idempotencyKey, payerID, payeeID, amountCents)
+	if err != nil {
+		return zero, false, err
+	}
+	if replay {
+		if err := tx.Commit(ctx); err != nil {
+			return zero, false, fmt.Errorf("commit: %w", err)
+		}
+		return res, true, nil
+	}
+
+	res, err = s.commitTransfer(ctx, tx, qtx, payerID, payeeID, amountCents, idempotencyKey)
+	if err != nil {
+		return zero, false, err
+	}
+	return res, false, nil
+}
+
+func (s *TransferService) commitTransfer(
+	ctx context.Context,
+	tx pgx.Tx,
+	qtx *db.Queries,
+	payerID, payeeID, amountCents int64,
+	idempotencyKey string,
+) (TransferResult, error) {
+	var zero TransferResult
 
 	rows, err := qtx.GetWalletsForTransfer(ctx, db.GetWalletsForTransferParams{
 		Column1: payerID,
@@ -76,6 +108,14 @@ func (s *TransferService) Transfer(ctx context.Context, payerID, payeeID, amount
 		return zero, err
 	}
 
+	tid := created.ID
+	if err := qtx.UpdateTransferIdempotencyTransfer(ctx, db.UpdateTransferIdempotencyTransferParams{
+		IdempotencyKey: idempotencyKey,
+		TransferID:     &tid,
+	}); err != nil {
+		return zero, fmt.Errorf("idempotency update: %w", err)
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return zero, fmt.Errorf("commit: %w", err)
 	}
@@ -87,6 +127,47 @@ func (s *TransferService) Transfer(ctx context.Context, payerID, payeeID, amount
 	}
 	s.notifyPayeeAsync(res)
 	return res, nil
+}
+
+func idemFingerprintMatches(idem db.GetTransferIdempotencyForUpdateRow, payerID, payeeID, amountCents int64) bool {
+	return idem.PayerID == payerID && idem.PayeeID == payeeID && idem.AmountCents == amountCents
+}
+
+// reserveTransferIdempotency inserts/locks the idempotency row. If replay is true, res is the prior
+// transfer and the caller should commit without running the ledger.
+func (s *TransferService) reserveTransferIdempotency(
+	ctx context.Context,
+	qtx *db.Queries,
+	key string,
+	payerID, payeeID, amountCents int64,
+) (replay bool, res TransferResult, err error) {
+	var zero TransferResult
+	if err := qtx.InsertTransferIdempotencyPlaceholder(ctx, db.InsertTransferIdempotencyPlaceholderParams{
+		IdempotencyKey: key,
+		PayerID:        payerID,
+		PayeeID:        payeeID,
+		AmountCents:    amountCents,
+	}); err != nil {
+		return false, zero, fmt.Errorf("idempotency insert: %w", err)
+	}
+	idem, err := qtx.GetTransferIdempotencyForUpdate(ctx, key)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, zero, fmt.Errorf("idempotency row missing after insert")
+		}
+		return false, zero, fmt.Errorf("idempotency lock: %w", err)
+	}
+	if !idemFingerprintMatches(idem, payerID, payeeID, amountCents) {
+		return false, zero, ErrIdempotencyConflict
+	}
+	if idem.TransferID != nil {
+		return true, TransferResult{
+			TransferID:  *idem.TransferID,
+			AmountCents: amountCents,
+			PayeeUserID: payeeID,
+		}, nil
+	}
+	return false, zero, nil
 }
 
 func splitPayerPayee(rows []db.GetWalletsForTransferRow, payerID, payeeID int64) (*db.GetWalletsForTransferRow, *db.GetWalletsForTransferRow, error) {
