@@ -11,4 +11,6 @@ var (
 	ErrNotAuthorized        = errors.New("transfer not authorized by external service")
 	ErrAuthorizeUnavailable = errors.New("authorizer service unavailable")
 	ErrIdempotencyConflict  = errors.New("idempotency key already used with a different request")
+	ErrWalletNotFound       = errors.New("wallet not found for user")
+	ErrTransferNotFound     = errors.New("transfer not found")
 )

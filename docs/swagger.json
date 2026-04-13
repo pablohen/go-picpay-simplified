@@ -1,7 +1,7 @@
 {
     "swagger": "2.0",
     "info": {
-        "description": "REST API for simplified transfers between users and merchants. Every transfer requires an Idempotency-Key header so retries do not duplicate money movement; the first success returns 201, replays return 200 with the same transfer id.",
+        "description": "REST API for simplified transfers between users and merchants. Every transfer requires an Idempotency-Key header so retries do not duplicate money movement; the first success returns 201, replays return 200 with the same transfer id. Read-only endpoints expose wallet balance and transfer history. GET /health is liveness; GET /ready checks the database.",
         "title": "PicPay Simplificado API",
         "contact": {},
         "version": "1.0"
@@ -97,6 +97,147 @@
                     }
                 }
             }
+        },
+        "/transfers/{id}": {
+            "get": {
+                "description": "Returns transfer metadata including amount and participants.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "read"
+                ],
+                "summary": "Get a transfer by id",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Transfer id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.TransferItem"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{userId}/transfers": {
+            "get": {
+                "description": "Returns transfers where the user is payer or payee, newest first. limit defaults to 20, max 100.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "read"
+                ],
+                "summary": "List transfers for a user",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "userId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 20, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.TransferListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{userId}/wallet": {
+            "get": {
+                "description": "Returns balance_cents and user_type for the user's wallet.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "read"
+                ],
+                "summary": "Get wallet balance for a user",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "userId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.WalletResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handler.APIError"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -105,6 +246,43 @@
             "properties": {
                 "error": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_handler.TransferItem": {
+            "type": "object",
+            "properties": {
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "payee_id": {
+                    "type": "integer"
+                },
+                "payer_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_handler.TransferListResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handler.TransferItem"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
                 }
             }
         },
@@ -132,6 +310,20 @@
             "properties": {
                 "id": {
                     "type": "integer"
+                }
+            }
+        },
+        "internal_handler.WalletResponse": {
+            "type": "object",
+            "properties": {
+                "balance_cents": {
+                    "type": "integer"
+                },
+                "user_id": {
+                    "type": "integer"
+                },
+                "user_type": {
+                    "type": "string"
                 }
             }
         }

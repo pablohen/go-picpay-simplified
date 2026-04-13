@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,6 +15,7 @@ import (
 	"go-picpay-simplified/internal/config"
 	"go-picpay-simplified/internal/db"
 	"go-picpay-simplified/internal/handler"
+	"go-picpay-simplified/internal/middleware"
 	"go-picpay-simplified/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -27,7 +29,7 @@ import (
 
 // @title           PicPay Simplificado API
 // @version         1.0
-// @description     REST API for simplified transfers between users and merchants. Every transfer requires an Idempotency-Key header so retries do not duplicate money movement; the first success returns 201, replays return 200 with the same transfer id.
+// @description     REST API for simplified transfers between users and merchants. Every transfer requires an Idempotency-Key header so retries do not duplicate money movement; the first success returns 201, replays return 200 with the same transfer id. Read-only endpoints expose wallet balance and transfer history. GET /health is liveness; GET /ready checks the database.
 // @host            localhost:8080
 // @BasePath        /
 
@@ -55,13 +57,26 @@ func main() {
 		log.Fatalf("db migrate: %v", err)
 	}
 
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
 	auth := client.NewAuthorizer(cfg.AuthorizeURL, cfg.HTTPClientTimeout)
 	notify := client.NewNotifier(cfg.NotifyURL, cfg.HTTPClientTimeout)
-	svc := service.NewTransferService(pool, auth, notify)
+	svc := service.NewTransferService(pool, auth, notify, logger)
+	readSvc := service.NewReadService(pool)
 	h := handler.NewTransfer(svc)
+	readH := handler.NewRead(readSvc)
 
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.Use(middleware.RequestID())
+	r.Use(middleware.SlogWithRequest(logger))
+	r.Use(gin.Logger())
+	r.GET("/health", handler.Health)
+	r.GET("/ready", handler.Ready(pool))
 	r.POST("/transfer", h.PostTransfer)
+	r.GET("/users/:userId/wallet", readH.GetWallet)
+	r.GET("/users/:userId/transfers", readH.ListTransfers)
+	r.GET("/transfers/:id", readH.GetTransfer)
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	srv := &http.Server{

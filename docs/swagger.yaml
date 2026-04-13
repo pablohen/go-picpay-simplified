@@ -5,6 +5,30 @@ definitions:
       error:
         type: string
     type: object
+  internal_handler.TransferItem:
+    properties:
+      amount_cents:
+        type: integer
+      created_at:
+        type: string
+      id:
+        type: integer
+      payee_id:
+        type: integer
+      payer_id:
+        type: integer
+    type: object
+  internal_handler.TransferListResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/internal_handler.TransferItem'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+    type: object
   internal_handler.TransferRequest:
     properties:
       payee:
@@ -23,13 +47,23 @@ definitions:
       id:
         type: integer
     type: object
+  internal_handler.WalletResponse:
+    properties:
+      balance_cents:
+        type: integer
+      user_id:
+        type: integer
+      user_type:
+        type: string
+    type: object
 host: localhost:8080
 info:
   contact: {}
   description: REST API for simplified transfers between users and merchants. Every
     transfer requires an Idempotency-Key header so retries do not duplicate money
     movement; the first success returns 201, replays return 200 with the same transfer
-    id.
+    id. Read-only endpoints expose wallet balance and transfer history. GET /health
+    is liveness; GET /ready checks the database.
   title: PicPay Simplificado API
   version: "1.0"
 paths:
@@ -97,4 +131,98 @@ paths:
       summary: Transfer money between users
       tags:
       - transfer
+  /transfers/{id}:
+    get:
+      description: Returns transfer metadata including amount and participants.
+      parameters:
+      - description: Transfer id
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_handler.TransferItem'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+      summary: Get a transfer by id
+      tags:
+      - read
+  /users/{userId}/transfers:
+    get:
+      description: Returns transfers where the user is payer or payee, newest first.
+        limit defaults to 20, max 100.
+      parameters:
+      - description: User id
+        in: path
+        name: userId
+        required: true
+        type: integer
+      - description: Page size (default 20, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_handler.TransferListResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+      summary: List transfers for a user
+      tags:
+      - read
+  /users/{userId}/wallet:
+    get:
+      description: Returns balance_cents and user_type for the user's wallet.
+      parameters:
+      - description: User id
+        in: path
+        name: userId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_handler.WalletResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_handler.APIError'
+      summary: Get wallet balance for a user
+      tags:
+      - read
 swagger: "2.0"

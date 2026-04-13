@@ -44,3 +44,35 @@ FOR UPDATE;
 UPDATE transfer_idempotency
 SET transfer_id = $2
 WHERE idempotency_key = $1 AND transfer_id IS NULL;
+
+-- name: GetWalletByUserID :one
+SELECT
+    w.id AS wallet_id,
+    w.user_id,
+    w.balance_cents,
+    u.user_type::text AS user_type
+FROM wallets w
+JOIN users u ON u.id = w.user_id
+WHERE w.user_id = $1;
+
+-- name: ListTransfersByUser :many
+SELECT
+    id,
+    payer_id,
+    payee_id,
+    amount_cents,
+    created_at
+FROM transfers
+WHERE payer_id = sqlc.arg(user_id) OR payee_id = sqlc.arg(user_id)
+ORDER BY created_at DESC
+LIMIT sqlc.arg(limit_val) OFFSET sqlc.arg(offset_val);
+
+-- name: GetTransferByID :one
+SELECT
+    id,
+    payer_id,
+    payee_id,
+    amount_cents,
+    created_at
+FROM transfers
+WHERE id = $1;

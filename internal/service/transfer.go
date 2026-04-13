@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"go-picpay-simplified/internal/client"
@@ -19,14 +19,19 @@ type TransferService struct {
 	q      *db.Queries
 	auth   *client.Authorizer
 	notify *client.Notifier
+	log    *slog.Logger
 }
 
-func NewTransferService(pool *pgxpool.Pool, auth *client.Authorizer, notify *client.Notifier) *TransferService {
+func NewTransferService(pool *pgxpool.Pool, auth *client.Authorizer, notify *client.Notifier, logger *slog.Logger) *TransferService {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	return &TransferService{
 		pool:   pool,
 		q:      db.New(pool),
 		auth:   auth,
 		notify: notify,
+		log:    logger,
 	}
 }
 
@@ -253,7 +258,7 @@ func (s *TransferService) notifyPayeeAsync(res TransferResult) {
 			AmountCents: res.AmountCents,
 		})
 		if err != nil {
-			log.Printf("notify payee (transfer_id=%d): %v", res.TransferID, err)
+			s.log.Error("notify payee failed", slog.Int64("transfer_id", res.TransferID), slog.Any("err", err))
 		}
 	}()
 }

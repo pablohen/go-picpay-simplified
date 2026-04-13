@@ -43,6 +43,26 @@ REST API for the PicPay-style transfer flow: **Gin**, **PostgreSQL**, **sqlc**, 
 
 ## API
 
+### `GET /health`
+
+Liveness: returns `{"status":"ok"}` (no database check).
+
+### `GET /ready`
+
+Readiness: pings PostgreSQL; returns **503** if the database is unreachable.
+
+### `GET /users/:userId/wallet`
+
+Returns `user_id`, `balance_cents`, and `user_type` for the wallet. **404** if the user has no wallet row.
+
+### `GET /users/:userId/transfers`
+
+Lists transfers where the user is payer or payee, newest first. Query: `limit` (default 20, max 100), `offset` (default 0).
+
+### `GET /transfers/:id`
+
+Returns a single transfer by id. **404** if missing.
+
 ### `POST /transfer`
 
 Headers:
@@ -98,14 +118,20 @@ On startup, the server loads a `.env` file from the current working directory wh
 |--------|---------|
 | `make run` | Run `go run ./cmd/server` |
 | `make dev` | Run Air with [`.air.toml`](.air.toml) |
-| `make test` | `go test ./...` |
+| `make test` | `go test -race ./...` (integration test in `internal/service` needs Docker for Testcontainers) |
 | `make sqlc` | Regenerate [`internal/db`](internal/db) from [`sql/`](sql/) |
 | `make swag` | Regenerate [`docs/`](docs) from handler annotations |
+
+## Design notes
+
+- **Idempotency**: each logical transfer uses a unique `Idempotency-Key`. The row is inserted under the transfer transaction; the same key with the same `(payer, payee, amount)` replays without debiting again (**200**). A different triple for the same key returns **409**.
+- **Notify**: the external notify call runs **after** the DB commit (asynchronously). If notify fails, the transfer still stands; errors are logged as structured logs (`notify payee failed`).
 
 ## Project layout
 
 - [`cmd/server`](cmd/server) — HTTP entrypoint, routes, graceful shutdown; ensures `transfer_idempotency` exists on startup (for databases created before that table was added)
-- [`internal/handler`](internal/handler) — Gin handlers and request/response types
+- [`internal/handler`](internal/handler) — Gin handlers and request/response types (transfer, read-only wallet/transfers, health)
+- [`internal/middleware`](internal/middleware) — request id (`X-Request-ID`) and per-request `slog` logger
 - [`internal/service`](internal/service) — Transfer orchestration (transaction, authorize, notify)
 - [`internal/client`](internal/client) — HTTP clients for authorize and notify mocks
 - [`internal/db`](internal/db) — **Generated** by sqlc (do not edit by hand)

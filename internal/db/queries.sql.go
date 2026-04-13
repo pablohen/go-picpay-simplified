@@ -70,6 +70,30 @@ func (q *Queries) DebitWallet(ctx context.Context, arg DebitWalletParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const getTransferByID = `-- name: GetTransferByID :one
+SELECT
+    id,
+    payer_id,
+    payee_id,
+    amount_cents,
+    created_at
+FROM transfers
+WHERE id = $1
+`
+
+func (q *Queries) GetTransferByID(ctx context.Context, id int64) (Transfer, error) {
+	row := q.db.QueryRow(ctx, getTransferByID, id)
+	var i Transfer
+	err := row.Scan(
+		&i.ID,
+		&i.PayerID,
+		&i.PayeeID,
+		&i.AmountCents,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getTransferIdempotencyForUpdate = `-- name: GetTransferIdempotencyForUpdate :one
 SELECT
     payer_id,
@@ -96,6 +120,36 @@ func (q *Queries) GetTransferIdempotencyForUpdate(ctx context.Context, idempoten
 		&i.PayeeID,
 		&i.AmountCents,
 		&i.TransferID,
+	)
+	return i, err
+}
+
+const getWalletByUserID = `-- name: GetWalletByUserID :one
+SELECT
+    w.id AS wallet_id,
+    w.user_id,
+    w.balance_cents,
+    u.user_type::text AS user_type
+FROM wallets w
+JOIN users u ON u.id = w.user_id
+WHERE w.user_id = $1
+`
+
+type GetWalletByUserIDRow struct {
+	WalletID     int64  `json:"wallet_id"`
+	UserID       int64  `json:"user_id"`
+	BalanceCents int64  `json:"balance_cents"`
+	UserType     string `json:"user_type"`
+}
+
+func (q *Queries) GetWalletByUserID(ctx context.Context, userID int64) (GetWalletByUserIDRow, error) {
+	row := q.db.QueryRow(ctx, getWalletByUserID, userID)
+	var i GetWalletByUserIDRow
+	err := row.Scan(
+		&i.WalletID,
+		&i.UserID,
+		&i.BalanceCents,
+		&i.UserType,
 	)
 	return i, err
 }
@@ -171,6 +225,51 @@ func (q *Queries) InsertTransferIdempotencyPlaceholder(ctx context.Context, arg 
 		arg.AmountCents,
 	)
 	return err
+}
+
+const listTransfersByUser = `-- name: ListTransfersByUser :many
+SELECT
+    id,
+    payer_id,
+    payee_id,
+    amount_cents,
+    created_at
+FROM transfers
+WHERE payer_id = $1 OR payee_id = $1
+ORDER BY created_at DESC
+LIMIT $3 OFFSET $2
+`
+
+type ListTransfersByUserParams struct {
+	UserID    int64 `json:"user_id"`
+	OffsetVal int32 `json:"offset_val"`
+	LimitVal  int32 `json:"limit_val"`
+}
+
+func (q *Queries) ListTransfersByUser(ctx context.Context, arg ListTransfersByUserParams) ([]Transfer, error) {
+	rows, err := q.db.Query(ctx, listTransfersByUser, arg.UserID, arg.OffsetVal, arg.LimitVal)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Transfer
+	for rows.Next() {
+		var i Transfer
+		if err := rows.Scan(
+			&i.ID,
+			&i.PayerID,
+			&i.PayeeID,
+			&i.AmountCents,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateTransferIdempotencyTransfer = `-- name: UpdateTransferIdempotencyTransfer :exec
